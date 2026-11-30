@@ -225,8 +225,35 @@ main{margin-left:260px;padding:80px 32px 40px}
 </div>
 </div>
 
-<script src="app.js"></script>
-<script src="research.js"></script>
-<script src="tasks.js"></script>
+<script>
+window.addEventListener("error", function (e) {
+  var b = document.getElementById("wtaErr");
+  if (!b) {
+    b = document.createElement("div");
+    b.id = "wtaErr";
+    b.style.cssText = "position:fixed;bottom:0;left:0;right:0;background:#cf222e;color:#fff;padding:12px;font-size:13px;line-height:1.4;z-index:99;max-height:40%;overflow:auto";
+    document.body.appendChild(b);
+  }
+  var f = (e.filename || "").split("/").pop();
+  b.textContent += "Error: " + e.message + " (" + f + " line " + e.lineno + ")  ";
+});
+</script>
+<script src="app.js?v=4"></script>
+<script src="research.js?v=4"></script>
+<script src="tasks.js?v=4"></script>
+<script>
+(function () {
+  var missing = [];
+  if (typeof render !== "function") missing.push("app.js");
+  if (typeof runSearch !== "function") missing.push("research.js");
+  if (typeof runFull !== "function") missing.push("tasks.js");
+  if (missing.length) {
+    var d = document.createElement("div");
+    d.style.cssText = "position:fixed;bottom:0;left:0;right:0;background:#cf222e;color:#fff;padding:12px;font-size:14px;z-index:99";
+    d.textContent = "WTA setup problem: these files did not load: " + missing.join(", ") + ". Check each file exists in the repo with the exact name.";
+    document.body.appendChild(d);
+  }
+})();
+</script>
 </body>
 </html>
