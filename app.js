@@ -635,7 +635,6 @@ function drawRead() {
 
   const s = readResult.source, p = readResult.page, notes = readResult.notes || [];
 
-  // source
   const c1 = makeCard("Source", el("span", "Shown as data only", "badge b-grey"));
   const kv = el("dl", undefined, "kv");
   kv.innerHTML = '<dt>Address</dt><dd>' + linkHtml(s.final_url) + '</dd>' +
@@ -646,7 +645,6 @@ function drawRead() {
   c1.appendChild(el("div", "Text from web pages is shown here as plain data. WTA never follows instructions found on a page.", "hint"));
   out.appendChild(c1);
 
-  // page details
   const c2 = makeCard(p.title || "Untitled page");
   if (p.description) { const d = el("p", p.description, "para"); c2.appendChild(d); }
   const rows = [];
@@ -665,7 +663,6 @@ function drawRead() {
 
   notes.forEach(function (n) { out.appendChild(el("div", n, "note")); });
 
-  // headings
   if (p.headings && p.headings.length) {
     const c3 = makeCard("Headings (" + p.headings.length + ")");
     p.headings.forEach(function (h) {
@@ -677,7 +674,6 @@ function drawRead() {
     out.appendChild(c3);
   }
 
-  // text
   if (p.text && p.text.length) {
     const c4 = makeCard("Text found (" + p.text.length + (p.text.length === 1 ? " paragraph)" : " paragraphs)"));
     const shown = showAllText ? p.text : p.text.slice(0, 6);
@@ -690,7 +686,6 @@ function drawRead() {
     out.appendChild(c4);
   }
 
-  // tables
   if (p.tables && p.tables.length) {
     p.tables.forEach(function (rowsT, i) {
       const c5 = makeCard("Table " + (i + 1));
@@ -703,7 +698,6 @@ function drawRead() {
     });
   }
 
-  // contacts
   const ct = p.contacts || { emails: [], phones: [], social: [] };
   const c6 = makeCard("Public contact details");
   if (ct.emails.length || ct.phones.length || ct.social.length) {
@@ -720,7 +714,6 @@ function drawRead() {
   }
   out.appendChild(c6);
 
-  // links
   if (p.links && p.links.length) {
     const c7 = makeCard("Links (" + p.links.length + ")");
     const shownL = showAllLinks ? p.links : p.links.slice(0, 15);
@@ -741,7 +734,7 @@ function drawRead() {
 async function readPage() {
   if (readBusy) return;
   const inp = document.getElementById("readUrl");
-  const raw = inp ? inp.value.trim() : "";
+  const raw = inp ? inp.value.trim() : (readUrl || "").trim();
   if (!raw) { readError = "Enter a web address to read."; readResult = null; drawRead(); return; }
   readUrl = raw; readBusy = true; readError = ""; readResult = null; showAllText = false; showAllLinks = false;
   drawRead();
