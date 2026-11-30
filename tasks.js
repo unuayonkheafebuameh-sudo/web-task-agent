@@ -12,6 +12,12 @@ taskStyle.textContent = [
   ".rep h4{font-size:15px;margin:14px 0 4px}",
   ".rep .ref{font-size:13px;color:#4b5563}",
   ".rep a{color:var(--orange-d);text-decoration:underline}",
+  ".trk{list-style:none;margin:0;padding:0}",
+  ".trk li{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #f0f0f0;font-size:14px}",
+  ".trk li:last-child{border-bottom:0}",
+  ".trk .dot{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid #d4d7dc;display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff}",
+  ".trk li.d .dot{background:var(--green);border-color:var(--green)}",
+  ".trk em{margin-left:auto;font-style:normal;color:var(--muted);font-size:12.5px}",
   ".trk li.w .dot{border-color:var(--orange);color:var(--orange)}",
   ".rbar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}"
 ].join("");
