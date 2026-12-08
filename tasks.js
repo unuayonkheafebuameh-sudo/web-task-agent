@@ -29,12 +29,13 @@ function pagesFor(id) { return taskPages.filter(function (p) { return p.task_id 
 function pagesOkFor(id) { return pagesFor(id).filter(function (p) { return p.status === "ok"; }).length; }
 function pagesFailedFor(id) { return pagesFor(id).filter(function (p) { return p.status === "failed"; }).length; }
 function keepScroll() { const y = window.scrollY; render(); window.scrollTo(0, y); }
+function addNote(st, msg) { if (st.note.indexOf(msg) < 0) st.note = st.note ? st.note + " " + msg : msg; }
 
 async function loadSources() {
   sources = [];
   if (!sb || !user) return;
   const r = await sb.from("task_sources")
-    .select("id,task_id,query,title,url,snippet,authors,published,venue,doi,destination,retrieved_at")
+    .select("id,task_id,query,title,url,snippet,authors,published,venue,doi,destination,retrieved_at,rank,relevant")
     .order("retrieved_at", { ascending: false }).limit(1000);
   if (!r.error && r.data) sources = r.data;
 }
@@ -132,7 +133,7 @@ async function runFull(taskId, again) {
       await loadSources();
       st.sourcesN = sourcesFor(taskId).length;
       if (s.failed_destinations && s.failed_destinations.length) {
-        st.note = "These sources did not answer: " + s.failed_destinations.map(function (d) { return DEST_LABEL[d] || d; }).join(", ") + ".";
+        addNote(st, "These sources did not answer: " + s.failed_destinations.map(function (d) { return DEST_LABEL[d] || d; }).join(", ") + ".");
       }
       if (!st.sourcesN) throw new Error("The searches found no sources. Try rewording the task.");
       paintRun(taskId); paintSources(taskId);
@@ -144,14 +145,16 @@ async function runFull(taskId, again) {
         if (st.stop) break;
         const d = await callFn({ task_id: taskId, action: "read" });
         st.ok = d.ok_count; st.failed = d.failed_count; st.cap = d.cap;
-        if (d.limit) st.note = "The daily page-reading limit was reached.";
+        if (d.selection === "fallback") addNote(st, "The AI could not choose which sources to read (its daily limit was reached or the service was unavailable), so pages were read in search order. Use Start fresh later to choose again.");
+        if (d.limit) addNote(st, "The daily page-reading limit was reached.");
         paintRun(taskId);
         if (d.done) break;
       }
+      await loadSources(); paintSources(taskId);
     }
     if (st.stop) {
       try { await callFn({ task_id: taskId, action: "mark", status: "paused" }); } catch (e) {}
-      st.note = "Paused. Tap Continue to pick up where it stopped.";
+      addNote(st, "Paused. Tap Continue to pick up where it stopped.");
     } else {
       if (!st.ok) throw new Error("None of the pages could be read, so there is nothing to base a report on. Many publisher sites refuse automated readers. You can read pages by hand on Web Research.");
       // 3. write the report
@@ -168,6 +171,23 @@ async function runFull(taskId, again) {
   keepScroll();
 }
 
+// delete the task's sources, pages and report, then run it again from the start
+async function startFresh(taskId) {
+  const st = runState[taskId] = { active: true, stop: false, stage: "search", error: "", note: "", sourcesN: 0, ok: 0, failed: 0, cap: 0 };
+  paintRun(taskId);
+  try {
+    await callFn({ task_id: taskId, action: "reset" });
+  } catch (e) {
+    st.active = false; st.error = e.message || "The task could not be reset."; paintRun(taskId); return;
+  }
+  sources = sources.filter(function (s) { return s.task_id !== taskId; });
+  taskPages = taskPages.filter(function (p) { return p.task_id !== taskId; });
+  reportCache[taskId] = null;
+  st.active = false;
+  paintRun(taskId); paintSources(taskId); paintReport(taskId);
+  runFull(taskId, true);
+}
+
 function fillRun(c, taskId) {
   const st = runState[taskId] || {};
   const t = tasks.find(function (x) { return x.id === taskId; });
@@ -181,18 +201,29 @@ function fillRun(c, taskId) {
 
   const head = el("div", undefined, "head-row");
   head.appendChild(el("h3", "Run this task"));
+  const btns = el("div");
+  btns.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end";
   let label;
   if (active) label = st.stop ? "Stopping..." : "Stop";
-  else if (hasReport) label = "Run again";
+  else if (hasReport) label = "Rewrite report";
   else if (t && (t.status === "running" || t.status === "paused" || t.status === "failed")) label = "Continue";
   else label = "Run task";
   const b = el("button", label, active ? "btn btn-r btn-s" : "btn btn-s");
   b.disabled = active && !!st.stop;
   b.onclick = function () {
     if (active) { st.stop = true; paintRun(taskId); }
-    else runFull(taskId, hasReport);
+    else runFull(taskId, false);
   };
-  head.appendChild(b);
+  btns.appendChild(b);
+  if (!active && (nSrc || nOk + nBad || hasReport)) {
+    const f = el("button", "Start fresh", "btn btn-o btn-s");
+    f.onclick = function () {
+      if (!confirm("Start fresh? This deletes this task's saved sources, pages and report, then runs the task again from the beginning. It uses searches and AI messages from your daily limits.")) return;
+      startFresh(taskId);
+    };
+    btns.appendChild(f);
+  }
+  head.appendChild(btns);
   c.appendChild(head);
 
   const stages = [
@@ -218,11 +249,12 @@ function fillRun(c, taskId) {
   }
   if (active) c.appendChild(el("div", "WTA is working. Keep this page open until it finishes.", "hint"));
   const lv = t ? t.level : 2;
-  c.appendChild(el("div", "A run uses up to " + (QUERY_CAP[lv] || 4) + " searches, " + (PAGE_CAP[lv] || 6) + " page reads and 1 AI message from your daily limits. Only pages that were actually read are used in the report.", "hint"));
+  c.appendChild(el("div", "A full run uses up to " + (QUERY_CAP[lv] || 4) + " searches, " + (PAGE_CAP[lv] || 6) + " page reads and 2 AI messages from your daily limits. Rewrite report only writes the report again. Start fresh deletes this task's sources, pages and report and starts over. Only pages that were actually read are used in the report.", "hint"));
 }
 
 // ----- report card -----
 function mdToHtml(md) {
+  md = String(md || "").replace(/【\s*(\d{1,2})[^】]*】/g, "[$1]");
   const inline = function (s, noCite) {
     let h = esc(s);
     h = h.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
@@ -235,7 +267,7 @@ function mdToHtml(md) {
   };
   let html = "", list = false;
   const close = function () { if (list) { html += "</ul>"; list = false; } };
-  String(md || "").split(/\r?\n/).forEach(function (ln) {
+  md.split(/\r?\n/).forEach(function (ln) {
     const t = ln.trim();
     if (!t) { close(); return; }
     let m;
@@ -298,23 +330,50 @@ function fillReport(c, taskId) {
 }
 
 // ----- sources card -----
+// 0 read and used, 1 could not read, 2 chosen but not read, 3 not judged yet, 4 skipped as not relevant
+function srcGroup(x, pm) {
+  const pg = pm[x.url];
+  if (pg) return pg.status === "ok" ? 0 : 1;
+  if (x.relevant === false) return 4;
+  if (x.relevant === true) return 2;
+  return 3;
+}
+
 function fillSources(c, taskId) {
-  const list = sourcesFor(taskId);
+  const all = sourcesFor(taskId);
   const pm = {};
   pagesFor(taskId).forEach(function (p) { pm[p.requested_url] = p; });
   c.dataset.task = taskId;
   c.innerHTML = "";
   const head = el("div", undefined, "head-row");
-  head.appendChild(el("h3", "Sources (" + list.length + ")"));
+  head.appendChild(el("h3", "Sources (" + all.length + ")"));
   c.appendChild(head);
-  if (!list.length) {
+  if (!all.length) {
     c.appendChild(emptyBlock("🔎", "No sources yet", "They appear here when the task runs its searches."));
     return;
   }
+
+  const n = [0, 0, 0, 0, 0];
+  all.forEach(function (x) { n[srcGroup(x, pm)]++; });
+  const parts = [];
+  if (n[0]) parts.push(n[0] + " read and used");
+  if (n[1]) parts.push(n[1] + " could not be read");
+  if (n[2]) parts.push(n[2] + " chosen but not read");
+  if (n[3]) parts.push(n[3] + " not judged yet");
+  if (n[4]) parts.push(n[4] + " skipped as not relevant");
+  const sum = el("div", parts.join(", ") + ".", "hint");
+  sum.style.margin = "0 0 4px";
+  c.appendChild(sum);
   c.appendChild(el("div", "Titles and snippets come from the source sites and are shown as data only.", "hint"));
+
+  const list = all.slice().sort(function (a, b) {
+    return (srcGroup(a, pm) - srcGroup(b, pm)) || ((a.rank == null ? 99 : a.rank) - (b.rank == null ? 99 : b.rank));
+  });
   const shown = showAllSources[taskId] ? list : list.slice(0, 10);
   shown.forEach(function (x) {
+    const g = srcGroup(x, pm);
     const d = el("div", undefined, "rcard");
+    if (g === 4) d.style.opacity = "0.75";
     const top = el("div", undefined, "rtop");
     const t = el("div");
     t.innerHTML = linkHtml(x.url, x.title).replace("<a ", '<a class="rtitle" ');
@@ -331,14 +390,15 @@ function fillSources(c, taskId) {
     if (m) { const meta = el("div", undefined, "rmeta"); meta.innerHTML = m; d.appendChild(meta); }
 
     const pg = pm[x.url];
-    if (pg) {
-      const s = el("div");
-      s.style.marginTop = "6px";
-      s.innerHTML = pg.status === "ok"
-        ? '<span class="badge b-green">Read and used</span>'
-        : '<span class="badge b-yellow">Could not read</span> <span class="hint">' + esc(pg.error || "") + '</span>';
-      d.appendChild(s);
-    }
+    const s = el("div");
+    s.style.marginTop = "6px";
+    if (g === 0) s.innerHTML = '<span class="badge b-green">Read and used</span>';
+    else if (g === 1) s.innerHTML = '<span class="badge b-yellow">Could not read</span> <span class="hint">' + esc(pg.error || "") + '</span>';
+    else if (g === 2) s.innerHTML = '<span class="badge b-orange">Chosen to read, not read yet</span>';
+    else if (g === 4) s.innerHTML = '<span class="badge b-grey">Skipped: judged not relevant from its title and snippet</span>';
+    else s.innerHTML = '<span class="badge b-grey">Not read</span>';
+    d.appendChild(s);
+
     if (x.snippet) d.appendChild(el("p", x.snippet, "rsnip"));
     const f = el("div", "Found by the search: " + x.query + ". Retrieved " + new Date(x.retrieved_at).toLocaleString(), "hint");
     f.style.margin = "6px 0 0";
