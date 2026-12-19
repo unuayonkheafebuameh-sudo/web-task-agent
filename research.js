@@ -147,7 +147,7 @@ function drawSearch() {
     const meta = el("div", undefined, "rmeta");
     let m = "";
     if (x.authors && x.authors.length) m += "<span>" + esc(x.authors.slice(0, 4).join(", ")) + (x.authors.length > 4 ? " and others" : "") + "</span>";
-    if (x.date) m += "<span>" + (x.destination === "wikipedia" ? "Last edited " + esc(String(x.date).slice(0, 10)) : "Published " + esc(x.date)) + "</span>";
+       if (x.date) m += "<span>" + (x.destination === "wikipedia" ? "Last edited " + esc(String(x.date).slice(0, 10)) : x.destination === "news" ? "First seen " + esc(x.date) : "Published " + esc(x.date)) + "</span>";
     if (x.venue && x.destination !== "wikipedia") m += "<span>" + esc(x.venue) + "</span>";
     if (x.doi) m += "<span>DOI " + esc(x.doi) + "</span>";
     meta.innerHTML = m;
