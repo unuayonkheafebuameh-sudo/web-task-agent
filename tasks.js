@@ -460,3 +460,27 @@ planTask = async function () {
   const fresh = tasks.find(function (t) { return !before.has(t.id); });
   if (fresh) autoRun = fresh.id;
 };
+
+// read a page the user chose, then write the report again so it is included
+async function addPageToTask(taskId, raw) {
+  const url = String(raw || "").trim();
+  const st = runState[taskId] = runState[taskId] || {};
+  if (st.active) return;
+  if (!url) { st.error = "Enter a web address to add."; paintRun(taskId); return; }
+  st.active = true; st.stop = false; st.stage = "read"; st.error = ""; st.note = "";
+  st.sourcesN = sourcesFor(taskId).length; st.ok = pagesOkFor(taskId); st.failed = pagesFailedFor(taskId);
+  paintRun(taskId);
+  try {
+    await callFn({ task_id: taskId, action: "add_url", url: url });
+    st.addDraft = "";
+  } catch (err) {
+    st.active = false; st.error = err.message || "The page could not be added.";
+    try { await loadSources(); await loadPages(); } catch (e) {}
+    paintRun(taskId); paintSources(taskId);
+    return;
+  }
+  st.active = false;
+  try { await loadSources(); await loadPages(); } catch (e) {}
+  paintSources(taskId);
+  runFull(taskId, false);
+}
