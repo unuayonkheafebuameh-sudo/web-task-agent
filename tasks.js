@@ -384,7 +384,7 @@ function fillSources(c, taskId) {
     let m = "";
     const au = Array.isArray(x.authors) ? x.authors : [];
     if (au.length) m += "<span>" + esc(au.slice(0, 4).join(", ")) + (au.length > 4 ? " and others" : "") + "</span>";
-    if (x.published) m += "<span>" + (x.destination === "wikipedia" ? "Last edited " + esc(String(x.published).slice(0, 10)) : "Published " + esc(x.published)) + "</span>";
+       if (x.published) m += "<span>" + (x.destination === "wikipedia" ? "Last edited " + esc(String(x.published).slice(0, 10)) : x.destination === "news" ? "First seen " + esc(x.published) : "Published " + esc(x.published)) + "</span>";
     if (x.venue && x.destination !== "wikipedia") m += "<span>" + esc(x.venue) + "</span>";
     if (x.doi) m += "<span>DOI " + esc(x.doi) + "</span>";
     if (m) { const meta = el("div", undefined, "rmeta"); meta.innerHTML = m; d.appendChild(meta); }
