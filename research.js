@@ -17,7 +17,7 @@ researchStyle.textContent = [
 ].join("");
 document.head.appendChild(researchStyle);
 
-const DEST_LABEL = { wikipedia: "Wikipedia", openalex: "OpenAlex", crossref: "Crossref" };
+const DEST_LABEL = { wikipedia: "Wikipedia", openalex: "OpenAlex", crossref: "Crossref", news: "News (GDELT)" };
 let searchQuery = "", searchBusy = false, searchError = "", searchResult = null, searchOwner = null, searchShowAll = false;
 const searchDest = { wikipedia: true, openalex: true, crossref: true };
 
