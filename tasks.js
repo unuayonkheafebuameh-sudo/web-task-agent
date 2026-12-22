@@ -146,6 +146,7 @@ async function runFull(taskId, again) {
         const d = await callFn({ task_id: taskId, action: "read" });
         st.ok = d.ok_count; st.failed = d.failed_count; st.cap = d.cap;
         if (d.selection === "fallback") addNote(st, "The AI could not choose which sources to read (its daily limit was reached or the service was unavailable), so pages were read in search order. Use Start fresh later to choose again.");
+        if (d.selection === "none") st.noneRelevant = true;
         if (d.limit) addNote(st, "The daily page-reading limit was reached.");
         paintRun(taskId);
         if (d.done) break;
@@ -156,7 +157,9 @@ async function runFull(taskId, again) {
       try { await callFn({ task_id: taskId, action: "mark", status: "paused" }); } catch (e) {}
       addNote(st, "Paused. Tap Continue to pick up where it stopped.");
     } else {
-      if (!st.ok) throw new Error("None of the pages could be read, so there is nothing to base a report on. Many publisher sites refuse automated readers. You can read pages by hand on Web Research.");
+      if (!st.ok) throw new Error(st.noneRelevant
+        ? "None of the sources found looked relevant to this task, so WTA did not read any. Add a page to read in the box below, for example the official website."
+        : "None of the pages could be read, so there is nothing to base a report on. Many publisher sites refuse automated readers. You can add a page to read yourself in the box below.");
       // 3. write the report
       st.stage = "report"; paintRun(taskId);
       await callFn({ task_id: taskId, action: "report" });
@@ -186,6 +189,30 @@ async function startFresh(taskId) {
   st.active = false;
   paintRun(taskId); paintSources(taskId); paintReport(taskId);
   runFull(taskId, true);
+}
+
+// read a page the user chose, then write the report again so it is included
+async function addPageToTask(taskId, raw) {
+  const url = String(raw || "").trim();
+  const st = runState[taskId] = runState[taskId] || {};
+  if (st.active) return;
+  if (!url) { st.error = "Enter a web address to add."; paintRun(taskId); return; }
+  st.active = true; st.stop = false; st.stage = "read"; st.error = ""; st.note = "";
+  st.sourcesN = sourcesFor(taskId).length; st.ok = pagesOkFor(taskId); st.failed = pagesFailedFor(taskId);
+  paintRun(taskId);
+  try {
+    await callFn({ task_id: taskId, action: "add_url", url: url });
+    st.addDraft = "";
+  } catch (err) {
+    st.active = false; st.error = err.message || "The page could not be added.";
+    try { await loadSources(); await loadPages(); } catch (e) {}
+    paintRun(taskId); paintSources(taskId);
+    return;
+  }
+  st.active = false;
+  try { await loadSources(); await loadPages(); } catch (e) {}
+  paintSources(taskId);
+  runFull(taskId, false);
 }
 
 function fillRun(c, taskId) {
@@ -242,6 +269,20 @@ function fillRun(c, taskId) {
   });
   c.appendChild(ol);
 
+  if (!active) {
+    const add = el("div", undefined, "urlrow");
+    add.style.marginTop = "14px";
+    const inp = document.createElement("input");
+    inp.type = "url"; inp.placeholder = "Add a page to read, e.g. the official website"; inp.maxLength = 2000;
+    inp.setAttribute("autocapitalize", "none"); inp.setAttribute("autocorrect", "off");
+    inp.value = (runState[taskId] && runState[taskId].addDraft) || "";
+    inp.oninput = function () { (runState[taskId] = runState[taskId] || {}).addDraft = inp.value; };
+    const ab = el("button", "Add and use", "btn btn-s");
+    ab.onclick = function () { addPageToTask(taskId, inp.value); };
+    add.appendChild(inp); add.appendChild(ab);
+    c.appendChild(add);
+    c.appendChild(el("div", "WTA reads the page you add, puts it first, and then writes the report again. Use the official source when you know it.", "hint"));
+  }
   if (st.error) { const e = el("div", st.error, "errbox"); e.style.marginTop = "12px"; c.appendChild(e); }
   if (st.note) c.appendChild(el("div", st.note, "note"));
   if (!active && t && t.status === "running" && !st.error) {
@@ -384,7 +425,7 @@ function fillSources(c, taskId) {
     let m = "";
     const au = Array.isArray(x.authors) ? x.authors : [];
     if (au.length) m += "<span>" + esc(au.slice(0, 4).join(", ")) + (au.length > 4 ? " and others" : "") + "</span>";
-       if (x.published) m += "<span>" + (x.destination === "wikipedia" ? "Last edited " + esc(String(x.published).slice(0, 10)) : x.destination === "news" ? "First seen " + esc(x.published) : "Published " + esc(x.published)) + "</span>";
+    if (x.published) m += "<span>" + (x.destination === "wikipedia" ? "Last edited " + esc(String(x.published).slice(0, 10)) : x.destination === "news" ? "First seen " + esc(x.published) : "Published " + esc(x.published)) + "</span>";
     if (x.venue && x.destination !== "wikipedia") m += "<span>" + esc(x.venue) + "</span>";
     if (x.doi) m += "<span>DOI " + esc(x.doi) + "</span>";
     if (m) { const meta = el("div", undefined, "rmeta"); meta.innerHTML = m; d.appendChild(meta); }
@@ -400,7 +441,7 @@ function fillSources(c, taskId) {
     d.appendChild(s);
 
     if (x.snippet) d.appendChild(el("p", x.snippet, "rsnip"));
-    const f = el("div", "Found by the search: " + x.query + ". Retrieved " + new Date(x.retrieved_at).toLocaleString(), "hint");
+    const f = el("div", (x.destination === "user" ? "Added by you" : "Found by the search: " + x.query) + ". Retrieved " + new Date(x.retrieved_at).toLocaleString(), "hint");
     f.style.margin = "6px 0 0";
     d.appendChild(f);
 
@@ -460,27 +501,3 @@ planTask = async function () {
   const fresh = tasks.find(function (t) { return !before.has(t.id); });
   if (fresh) autoRun = fresh.id;
 };
-
-// read a page the user chose, then write the report again so it is included
-async function addPageToTask(taskId, raw) {
-  const url = String(raw || "").trim();
-  const st = runState[taskId] = runState[taskId] || {};
-  if (st.active) return;
-  if (!url) { st.error = "Enter a web address to add."; paintRun(taskId); return; }
-  st.active = true; st.stop = false; st.stage = "read"; st.error = ""; st.note = "";
-  st.sourcesN = sourcesFor(taskId).length; st.ok = pagesOkFor(taskId); st.failed = pagesFailedFor(taskId);
-  paintRun(taskId);
-  try {
-    await callFn({ task_id: taskId, action: "add_url", url: url });
-    st.addDraft = "";
-  } catch (err) {
-    st.active = false; st.error = err.message || "The page could not be added.";
-    try { await loadSources(); await loadPages(); } catch (e) {}
-    paintRun(taskId); paintSources(taskId);
-    return;
-  }
-  st.active = false;
-  try { await loadSources(); await loadPages(); } catch (e) {}
-  paintSources(taskId);
-  runFull(taskId, false);
-}
