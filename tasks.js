@@ -1,5 +1,6 @@
 // ===== TASKS: run a task from start to finish (loads after research.js) =====
 let sources = [], taskPages = [], reportCache = {}, runState = {}, showAllSources = {}, autoRun = null;
+let formKeywords = "", formUrls = "";
 const QUERY_CAP = { 1: 2, 2: 4, 3: 6, 4: 6 };
 const PAGE_CAP = { 1: 3, 2: 6, 3: 8, 4: 8 };
 
@@ -19,7 +20,9 @@ taskStyle.textContent = [
   ".trk li.d .dot{background:var(--green);border-color:var(--green)}",
   ".trk em{margin-left:auto;font-style:normal;color:var(--muted);font-size:12.5px}",
   ".trk li.w .dot{border-color:var(--orange);color:var(--orange)}",
-  ".rbar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}"
+  ".rbar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}",
+  ".flabel{display:block;font-weight:bold;font-size:13.5px;margin:16px 0 6px}",
+  ".fin{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:15px;font-family:inherit;background:#fff}"
 ].join("");
 document.head.appendChild(taskStyle);
 
@@ -30,6 +33,31 @@ function pagesOkFor(id) { return pagesFor(id).filter(function (p) { return p.sta
 function pagesFailedFor(id) { return pagesFor(id).filter(function (p) { return p.status === "failed"; }).length; }
 function keepScroll() { const y = window.scrollY; render(); window.scrollTo(0, y); }
 function addNote(st, msg) { if (st.note.indexOf(msg) < 0) st.note = st.note ? st.note + " " + msg : msg; }
+
+// keywords: separated by commas, up to 8
+function parseKeywords(raw) {
+  const out = [];
+  String(raw || "").split(/[,\n;]+/).forEach(function (x) {
+    const k = x.replace(/\s+/g, " ").trim().slice(0, 40);
+    if (k.length >= 2 && out.map(function (o) { return o.toLowerCase(); }).indexOf(k.toLowerCase()) < 0) out.push(k);
+  });
+  return out.slice(0, 8);
+}
+// start pages: web addresses separated by spaces, commas or new lines, up to 3
+function parseUrls(raw) {
+  const out = [], bad = [];
+  String(raw || "").split(/[\s,]+/).forEach(function (x) {
+    x = x.trim();
+    if (!x) return;
+    let u;
+    try { u = new URL(/^https?:\/\//i.test(x) ? x : "https://" + x); } catch (e) { bad.push(x); return; }
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || u.hostname.indexOf(".") < 0) { bad.push(x); return; }
+    u.hash = "";
+    const s = u.toString();
+    if (out.indexOf(s) < 0) out.push(s);
+  });
+  return { urls: out.slice(0, 3), bad: bad };
+}
 
 async function loadSources() {
   sources = [];
@@ -73,7 +101,7 @@ loadData = async function () { await _loadData(); await loadSources(); await loa
 
 const _setUser = setUser;
 setUser = async function (u) {
-  if (!u) { sources = []; taskPages = []; reportCache = {}; runState = {}; showAllSources = {}; autoRun = null; }
+  if (!u) { sources = []; taskPages = []; reportCache = {}; runState = {}; showAllSources = {}; autoRun = null; formKeywords = ""; formUrls = ""; }
   return _setUser(u);
 };
 
@@ -103,6 +131,114 @@ flowHtml = function (t) {
   return h + '</div>';
 };
 
+// show the user's keywords and start pages under the plan
+const _planHtml = planHtml;
+planHtml = function (p) {
+  let h = _planHtml(p);
+  if (p && Array.isArray(p.keywords) && p.keywords.length) h += sec("Your keywords", chipsHtml(p.keywords));
+  if (p && Array.isArray(p.start_urls) && p.start_urls.length) h += sec("Pages you asked WTA to start from", listHtml(p.start_urls));
+  return h;
+};
+
+// ----- the New task form: keywords and start pages are both optional -----
+renderTaskTab = function (card) {
+  card.appendChild(el("h3", "What should WTA research or do?"));
+  const ta = document.createElement("textarea");
+  ta.className = "task-ta"; ta.id = "taskInput"; ta.maxLength = 2000;
+  ta.style.marginTop = "10px";
+  ta.placeholder = "Describe the task in plain English. Add numbers, places and the result you want.";
+  ta.value = draft;
+  ta.oninput = function () { draft = ta.value; };
+  card.appendChild(ta);
+
+  card.appendChild(el("label", "Keywords (optional)", "flabel"));
+  const kw = document.createElement("input");
+  kw.id = "taskKeywords"; kw.type = "text"; kw.className = "fin"; kw.maxLength = 200;
+  kw.placeholder = "e.g. JAMB, UTME, registration 2027";
+  kw.value = formKeywords;
+  kw.oninput = function () { formKeywords = kw.value; };
+  card.appendChild(kw);
+  card.appendChild(el("div", "Separate with commas (up to 8). WTA searches for these words first and prefers sources that mention them. Short, specific words work best.", "hint"));
+
+  card.appendChild(el("label", "Pages to start from (optional)", "flabel"));
+  const ur = document.createElement("textarea");
+  ur.id = "taskUrls"; ur.className = "fin"; ur.rows = 2; ur.maxLength = 600;
+  ur.placeholder = "One web address per line, e.g. https://www.jamb.gov.ng";
+  ur.value = formUrls;
+  ur.oninput = function () { formUrls = ur.value; };
+  card.appendChild(ur);
+  card.appendChild(el("div", "If you already know an official page, add it (up to 3). WTA reads these first and uses them as sources. Leave this empty and WTA will search on its own.", "hint"));
+
+  const chips = el("div", undefined, "chips");
+  [
+    { t: "Latest news on JAMB registration", k: "JAMB, UTME, registration", u: "https://www.jamb.gov.ng" },
+    { t: "Find 10 private universities in Nigeria that offer Computer Science, with their admission requirements", k: "", u: "" },
+    { t: "Research the latest developments in artificial intelligence and compare five of them", k: "", u: "" }
+  ].forEach(function (ex) {
+    const c = el("button", ex.t, "chip"); c.type = "button";
+    c.onclick = function () {
+      ta.value = ex.t; draft = ex.t;
+      kw.value = ex.k; formKeywords = ex.k;
+      ur.value = ex.u; formUrls = ex.u;
+      ta.focus();
+    };
+    chips.appendChild(c);
+  });
+  card.appendChild(chips);
+
+  const btn = el("button", planBusy ? "Planning..." : "Plan task", "btn");
+  btn.id = "planBtn"; btn.disabled = planBusy;
+  btn.onclick = planTask;
+  card.appendChild(btn);
+  const m = el("div", undefined, "msgline"); m.id = "planMsg";
+  card.appendChild(m);
+  card.appendChild(el("div", "WTA plans the work first and saves the plan under Tasks. Planning uses one of your daily messages.", "hint"));
+};
+
+// planning now carries the keywords and start pages into the saved plan
+planTask = async function () {
+  if (planBusy) return;
+  const ta = document.getElementById("taskInput");
+  const text = ta ? ta.value.trim() : "";
+  if (!text) { setPlanUi("Describe what you want WTA to do."); return; }
+  if (!workspace) { setPlanUi("Your workspace is still loading. Try again in a moment."); return; }
+  const kwEl = document.getElementById("taskKeywords"), urEl = document.getElementById("taskUrls");
+  if (kwEl) formKeywords = kwEl.value;
+  if (urEl) formUrls = urEl.value;
+  const keywords = parseKeywords(formKeywords);
+  const pu = parseUrls(formUrls);
+  if (pu.bad.length) { setPlanUi("This does not look like a web address: " + pu.bad[0] + ". Fix it or clear the box."); return; }
+  draft = text; planBusy = true; setPlanUi("");
+  try {
+    const token = await getToken();
+    const request = text.slice(0, 1700) + (keywords.length ? "\n\nKeywords to focus the searches on: " + keywords.join(", ") : "");
+    const r = await fetch(PLAN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token, "apikey": SUPABASE_KEY },
+      body: JSON.stringify({ request: request })
+    });
+    let data = {};
+    try { data = await r.json(); } catch (e) {}
+    if (!r.ok || !data.plan) throw new Error(data.error || "Something went wrong. Please try again.");
+    const plan = data.plan;
+    plan.keywords = keywords;
+    plan.start_urls = pu.urls;
+    const ins = await sb.from("tasks").insert({
+      user_id: user.id, workspace_id: workspace.id,
+      title: (plan.objective || text).slice(0, 190), instruction: text,
+      plan: plan, level: plan.recommended_level, status: "planned"
+    }).select("id").single();
+    if (ins.error) throw new Error("The plan was made but could not be saved. Please try again.");
+    draft = ""; formKeywords = ""; formUrls = ""; planBusy = false;
+    await loadData();
+    autoRun = ins.data.id;
+    location.hash = "#task/" + ins.data.id;
+  } catch (err) {
+    planBusy = false;
+    setPlanUi(err.message || "Something went wrong.");
+  }
+};
+
 // ----- run a task end to end -----
 function paintRun(taskId) {
   const c = document.getElementById("runCard");
@@ -126,8 +262,27 @@ async function runFull(taskId, again) {
   };
   paintRun(taskId);
   try {
+    const needSearch = again || !sourcesFor(taskId).length;
+
+    // 0. pages the user asked WTA to start from (only on a first run or a fresh start)
+    const t0 = tasks.find(function (x) { return x.id === taskId; });
+    const seeds = (t0 && t0.plan && Array.isArray(t0.plan.start_urls)) ? t0.plan.start_urls.slice(0, 3) : [];
+    if (seeds.length && needSearch) {
+      st.stage = "read"; paintRun(taskId);
+      const bad = [];
+      for (let i = 0; i < seeds.length; i++) {
+        if (st.stop) break;
+        try { await callFn({ task_id: taskId, action: "add_url", url: seeds[i] }); }
+        catch (e) { bad.push(seeds[i] + " (" + (e.message || "could not be read") + ")"); }
+      }
+      await loadSources(); await loadPages();
+      st.sourcesN = sourcesFor(taskId).length; st.ok = pagesOkFor(taskId); st.failed = pagesFailedFor(taskId);
+      if (bad.length) addNote(st, "These start pages could not be read: " + bad.join("; ") + ".");
+      paintRun(taskId); paintSources(taskId);
+    }
+
     // 1. search
-    if (again || !sourcesFor(taskId).length) {
+    if (needSearch && !st.stop) {
       st.stage = "search"; paintRun(taskId);
       const s = await callFn({ task_id: taskId });
       await loadSources();
@@ -135,9 +290,10 @@ async function runFull(taskId, again) {
       if (s.failed_destinations && s.failed_destinations.length) {
         addNote(st, "These sources did not answer: " + s.failed_destinations.map(function (d) { return DEST_LABEL[d] || d; }).join(", ") + ".");
       }
-      if (!st.sourcesN) throw new Error("The searches found no sources. Try rewording the task.");
+      if (!st.sourcesN) throw new Error("The searches found no sources. Try rewording the task or changing the keywords.");
       paintRun(taskId); paintSources(taskId);
     }
+
     // 2. read pages
     if (!st.stop) {
       st.stage = "read"; paintRun(taskId);
@@ -158,7 +314,7 @@ async function runFull(taskId, again) {
       addNote(st, "Paused. Tap Continue to pick up where it stopped.");
     } else {
       if (!st.ok) throw new Error(st.noneRelevant
-        ? "None of the sources found looked relevant to this task, so WTA did not read any. Add a page to read in the box below, for example the official website."
+        ? "None of the sources found looked relevant to this task, so WTA did not read any. Try different keywords, or add a page to read in the box below, for example the official website."
         : "None of the pages could be read, so there is nothing to base a report on. Many publisher sites refuse automated readers. You can add a page to read yourself in the box below.");
       // 3. write the report
       st.stage = "report"; paintRun(taskId);
@@ -491,13 +647,4 @@ renderTasks = function (taskId) {
 
   if (!Object.prototype.hasOwnProperty.call(reportCache, sel.id)) loadReport(sel.id);
   if (autoRun === sel.id) { autoRun = null; runFull(sel.id, false); }
-};
-
-// a new task starts running as soon as it has been planned
-const _planTask = planTask;
-planTask = async function () {
-  const before = new Set(tasks.map(function (t) { return t.id; }));
-  await _planTask();
-  const fresh = tasks.find(function (t) { return !before.has(t.id); });
-  if (fresh) autoRun = fresh.id;
 };
